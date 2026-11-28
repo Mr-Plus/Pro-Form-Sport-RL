@@ -1060,6 +1060,109 @@ void main() {
         expect(coach.lastMessage, contains('15 minutes'));
       },
     );
+
+    test(
+      'VoiceCoachService résume la séance au départ, annonce le prochain changement aux 5 min, et reste calme en récupération',
+      () {
+        final coach = VoiceCoachService();
+        final user = UserProfile(
+          id: 'u1',
+          name: 'Matthieu',
+          avatarEmoji: '🚣',
+          colorValue: 0xFF00E5FF,
+          weightKg: 78.0,
+          heightCm: 180,
+          age: 34,
+          maxHeartRate: 186,
+          level: FitnessLevel.intermediate,
+          goal: WorkoutGoal.endurance,
+          createdAt: DateTime.now(),
+        );
+        final workout = Workout(
+          id: 'wk_summary',
+          title: 'Pyramide Douce',
+          description: 'Test',
+          category: 'endurance',
+          createdByUserId: 'u1',
+          createdAt: DateTime.now(),
+          steps: const [
+            WorkoutStep(
+              id: 's1',
+              title: 'Échauffement',
+              type: StepType.warmup,
+              durationSeconds: 300,
+              targetResistance: 3,
+              targetSpmMin: 18,
+              targetSpmMax: 22,
+            ),
+            WorkoutStep(
+              id: 's2',
+              title: 'Endurance',
+              type: StepType.work,
+              durationSeconds: 1200,
+              targetResistance: 5,
+              targetSpmMin: 22,
+              targetSpmMax: 24,
+            ),
+            WorkoutStep(
+              id: 's3',
+              title: 'Retour au calme',
+              type: StepType.cooldown,
+              durationSeconds: 120,
+              targetResistance: 4,
+              targetSpmMin: 16,
+              targetSpmMax: 20,
+            ),
+          ],
+        );
+
+        // 1. Résumé au démarrage
+        coach.onSessionStarted(user: user, workout: workout);
+        expect(coach.lastMessage, contains('5 minutes à résistance 3'));
+        expect(coach.lastMessage, contains('20 minutes à 5'));
+        expect(coach.lastMessage, contains('redescends à 4 pendant 2 minutes'));
+
+        // 2. Résumé à 5 minutes : temps jusqu'au prochain changement
+        coach.evaluateTick(
+          user: user,
+          telemetry: RowerTelemetry(cadenceSpm: 22, powerWatts: 130),
+          sessionElapsedSec: 300,
+          sessionDistanceMeters: 1000,
+          samples: const [],
+          workout: workout,
+          currentStep: workout.steps[1],
+          nextStep: workout.steps[2],
+          stepElapsedSec: 0,
+          stepRemainingSec: 1200,
+        );
+        expect(coach.lastMessage, contains('Prochain changement dans 20 minutes à résistance 4'));
+
+        // 3. En récupération, pas de message agressif au cap des 500m
+        const restStep = WorkoutStep(
+          id: 'r1',
+          title: 'Récup',
+          type: StepType.rest,
+          durationSeconds: 120,
+          targetResistance: 3,
+          targetSpmMin: 16,
+          targetSpmMax: 18,
+        );
+        coach.evaluateTick(
+          user: user,
+          telemetry: RowerTelemetry(cadenceSpm: 17, powerWatts: 60),
+          sessionElapsedSec: 310,
+          sessionDistanceMeters: 1500,
+          samples: const [],
+          workout: workout,
+          currentStep: restStep,
+          nextStep: workout.steps[1],
+          stepElapsedSec: 10,
+          stepRemainingSec: 110,
+        );
+        expect(coach.lastMessage, contains('récupération'));
+        expect(coach.lastMessage, isNot(contains('pression')));
+      },
+    );
   });
 }
 

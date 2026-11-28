@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import '../models/models.dart';
 
 class NotificationService {
   static final NotificationService instance = NotificationService._internal();
@@ -13,12 +14,39 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   bool _isInitialized = false;
 
+  void _configureLocalTimeZone() {
+    try {
+      tz.initializeTimeZones();
+      final now = DateTime.now();
+      final targetOffsetMs = now.timeZoneOffset.inMilliseconds;
+      // Cherche un fuseau connu correspondant au décalage local actuel (ex: Europe/Paris)
+      final preferred = [
+        'Europe/Paris',
+        'Europe/Brussels',
+        'Europe/London',
+        'America/Montreal',
+      ];
+      for (final name in preferred) {
+        final loc = tz.timeZoneDatabase.locations[name];
+        if (loc != null &&
+            loc.currentTimeZone.offset == targetOffsetMs) {
+          tz.setLocalLocation(loc);
+          return;
+        }
+      }
+      for (final loc in tz.timeZoneDatabase.locations.values) {
+        if (loc.currentTimeZone.offset == targetOffsetMs) {
+          tz.setLocalLocation(loc);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> initialize() async {
     if (_isInitialized) return;
 
-    try {
-      tz.initializeTimeZones();
-    } catch (_) {}
+    _configureLocalTimeZone();
 
     const androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -32,9 +60,9 @@ class NotificationService {
       iOS: darwinSettings,
     );
 
-    await _plugin.initialize(settings: initSettings);
-
     try {
+      await _plugin.initialize(settings: initSettings);
+
       if (Platform.isAndroid) {
         final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
@@ -51,6 +79,9 @@ class NotificationService {
             ),
           );
           await androidPlugin.requestNotificationsPermission();
+          try {
+            await androidPlugin.requestExactAlarmsPermission();
+          } catch (_) {}
         }
       } else if (Platform.isIOS) {
         final iosPlugin = _plugin.resolvePlatformSpecificImplementation<
@@ -167,18 +198,64 @@ class NotificationService {
         iOS: darwinDetails,
       );
 
+      AndroidScheduleMode scheduleMode =
+          AndroidScheduleMode.inexactAllowWhileIdle;
+      if (Platform.isAndroid) {
+        final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        final canExact =
+            await androidPlugin?.canScheduleExactNotifications() ?? false;
+        if (canExact) {
+          scheduleMode = AndroidScheduleMode.exactAllowWhileIdle;
+        }
+      }
+
       await _plugin.zonedSchedule(
         id: id,
         title: title,
         body: body,
         scheduledDate: tzDateTime,
         notificationDetails: details,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: scheduleMode,
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Notification schedule error: $e');
+    }
+  }
+
+  /// Synchronise les rappels planifiés pour les prochaines séances du programme actif
+  Future<void> syncProgramReminders(
+    TrainingProgram? activeProgram, {
+    required bool globalEnabled,
+  }) async {
+    await cancelAll();
+    if (!globalEnabled ||
+        activeProgram == null ||
+        !activeProgram.notificationsEnabled) {
+      return;
+    }
+
+    final now = DateTime.now();
+    final upcoming = activeProgram
+        .buildSchedule()
+        .where((s) => !s.isCompleted && s.scheduledDateTime.isAfter(now))
+        .take(7)
+        .toList();
+
+    for (var i = 0; i < upcoming.length; i++) {
+      final s = upcoming[i];
+      await scheduleSessionReminder(
+        id: 1001 + i,
+        scheduledDate: s.scheduledDateTime,
+        title: 'Séance Rameur • ${activeProgram.title}',
+        body: 'C\'est l\'heure : ${s.workout.title}',
+      );
+    }
   }
 
   Future<void> cancelAll() async {
-    await _plugin.cancelAll();
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
   }
 }

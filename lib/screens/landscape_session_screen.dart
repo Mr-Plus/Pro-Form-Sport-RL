@@ -330,8 +330,8 @@ class _LandscapeSessionScreenState extends State<LandscapeSessionScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
                     color: Colors.white,
                     height: 1.15,
                   ),
@@ -349,8 +349,8 @@ class _LandscapeSessionScreenState extends State<LandscapeSessionScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.rosePastel,
                           ),
                         ),
@@ -359,7 +359,8 @@ class _LandscapeSessionScreenState extends State<LandscapeSessionScreen> {
                       Text(
                         'Séance libre',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.textMuted,
                         ),
                       ),
@@ -687,7 +688,7 @@ class _MetricBox extends StatelessWidget {
                     if (icon != null) ...[
                       Icon(
                         icon,
-                        size: 16,
+                        size: 18,
                         color: isHighlighted ? accentColor : const Color(0xFF8A99AD),
                       ),
                       const SizedBox(width: 6),
@@ -695,10 +696,11 @@ class _MetricBox extends StatelessWidget {
                     Flexible(
                       child: Text(
                         label,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: isHighlighted ? accentColor : const Color(0xFF8A99AD),
-                          fontSize: 14.5,
+                          fontSize: 16,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.9,
                         ),

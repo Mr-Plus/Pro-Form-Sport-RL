@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
+import 'notification_service.dart';
 
 class AppStateService extends ChangeNotifier {
   static const _kUsersKey = 'pf_sport_rl_users_v1';
@@ -13,7 +14,7 @@ class AppStateService extends ChangeNotifier {
   static const _kThemeModeKey = 'pf_sport_rl_theme_mode_v1';
   static const _kNotificationsKey = 'pf_sport_rl_notifications_v1';
 
-  static const String appVersion = '1.0.0+1';
+  static const String appVersion = '1.1.0+2';
 
   // 1 seul profil par application
   UserProfile _user = _defaultSingleUser();
@@ -201,6 +202,10 @@ class AppStateService extends ChangeNotifier {
 
     _isLoaded = true;
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   Future<void> _persist() async {
@@ -254,11 +259,19 @@ class AppStateService extends ChangeNotifier {
 
   Future<void> setNotificationsEnabled(bool enabled) async {
     _notificationsEnabled = enabled;
-    if (_programs.isNotEmpty) {
-      _programs[0] = _programs[0].copyWith(notificationsEnabled: enabled);
+    final active = activeProgram;
+    if (active != null) {
+      final idx = _programs.indexWhere((p) => p.id == active.id);
+      if (idx >= 0) {
+        _programs[idx] = _programs[idx].copyWith(notificationsEnabled: enabled);
+      }
     }
     await _persist();
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   // --- Gestion du Profil Unique ---
@@ -313,6 +326,10 @@ class AppStateService extends ChangeNotifier {
     }
     await _persist();
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   Future<void> setActiveProgram(String programId) async {
@@ -322,6 +339,10 @@ class AppStateService extends ChangeNotifier {
     _notificationsEnabled = _programs[idx].notificationsEnabled;
     await _persist();
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   Future<void> deleteProgram(String programId) async {
@@ -331,6 +352,10 @@ class AppStateService extends ChangeNotifier {
     }
     await _persist();
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   Future<void> toggleWorkoutCompletionInProgram(
@@ -355,6 +380,10 @@ class AppStateService extends ChangeNotifier {
     _programs[idx] = prog.copyWith(completedWorkoutIds: current);
     await _persist();
     notifyListeners();
+    await NotificationService.instance.syncProgramReminders(
+      activeProgram,
+      globalEnabled: _notificationsEnabled,
+    );
   }
 
   Future<void> toggleWorkoutCompletionInActiveProgram(String workoutId) async {

@@ -114,6 +114,46 @@ class VoiceCoachService extends ChangeNotifier {
     }
   }
 
+  String _formatSpokenDuration(int seconds) {
+    final s = seconds.clamp(0, 86400);
+    if (s >= 60) {
+      final m = s ~/ 60;
+      final rem = s % 60;
+      return rem > 0
+          ? '$m minute${m > 1 ? "s" : ""} et $rem secondes'
+          : '$m minute${m > 1 ? "s" : ""}';
+    }
+    return '$s secondes';
+  }
+
+  String _buildWorkoutOverview(List<WorkoutStep> steps) {
+    if (steps.isEmpty) return '';
+    if (steps.length <= 6) {
+      final parts = <String>[];
+      for (var i = 0; i < steps.length; i++) {
+        final s = steps[i];
+        final dur = _formatSpokenDuration(s.durationSeconds);
+        if (i == 0) {
+          parts.add('$dur à résistance ${s.targetResistance}');
+        } else if (i == steps.length - 1 &&
+            s.targetResistance < steps[i - 1].targetResistance) {
+          parts.add('et tu redescends à ${s.targetResistance} pendant $dur');
+        } else {
+          parts.add('puis $dur à ${s.targetResistance}');
+        }
+      }
+      return parts.join(', ');
+    }
+    final first = steps.first;
+    final last = steps.last;
+    final mid = steps.sublist(1, steps.length - 1);
+    final minRes =
+        mid.map((s) => s.targetResistance).reduce((a, b) => a < b ? a : b);
+    final maxRes =
+        mid.map((s) => s.targetResistance).reduce((a, b) => a > b ? a : b);
+    return '${_formatSpokenDuration(first.durationSeconds)} à résistance ${first.targetResistance}, puis ${mid.length} blocs entre résistance $minRes et $maxRes, et on redescend à ${last.targetResistance} pendant ${_formatSpokenDuration(last.durationSeconds)}';
+  }
+
   void onSessionStarted({
     required UserProfile user,
     required Workout? workout,
@@ -121,8 +161,13 @@ class VoiceCoachService extends ChangeNotifier {
     resetSessionState();
     if (workout != null && workout.steps.isNotEmpty) {
       final first = workout.steps.first;
+      final overview = _buildWorkoutOverview(workout.steps);
+      final isCalmStart = first.type != StepType.work;
+      final outro = isCalmStart
+          ? 'Mets-toi en rythme tranquillement !'
+          : 'Envoie dès maintenant !';
       speak(
-        "Allez ${user.name}, c'est parti pour ${workout.title} ! Premier bloc : ${first.title}, résistance ${first.targetResistance}, cadence ${first.targetSpmMin} à ${first.targetSpmMax} ! Envoie dès maintenant !",
+        "Allez ${user.name}, c'est parti pour ${workout.title} : $overview. Cadence cible ${first.targetSpmMin} à ${first.targetSpmMax} coups minute. $outro",
         type: CoachMessageType.motivation,
         force: true,
       );
@@ -275,7 +320,10 @@ class VoiceCoachService extends ChangeNotifier {
       }
     }
 
-    // 2. Résumé périodique toutes les 5 minutes (où on en est + temps restant)
+    final isRestOrCooldown = currentStep?.type == StepType.rest ||
+        currentStep?.type == StepType.cooldown;
+
+    // 2. Résumé périodique toutes les 5 minutes (où on en est + temps jusqu'au prochain changement)
     final fiveMinIndex = sessionElapsedSec ~/ 300;
     if (fiveMinIndex > _lastSummaryFiveMin && sessionElapsedSec >= 300) {
       _lastSummaryFiveMin = fiveMinIndex;
@@ -285,20 +333,13 @@ class VoiceCoachService extends ChangeNotifier {
       if (workout != null) {
         final totalSec = workout.totalDurationSeconds;
         final remSec = (totalSec - sessionElapsedSec).clamp(0, totalSec);
-        final String remText;
-        if (remSec >= 60) {
-          final rm = remSec ~/ 60;
-          final rs = remSec % 60;
-          remText = rs > 0
-              ? '$rm minute${rm > 1 ? "s" : ""} et $rs secondes'
-              : '$rm minute${rm > 1 ? "s" : ""}';
-        } else if (remSec > 0) {
-          remText = '$remSec secondes';
-        } else {
-          remText = 'quelques secondes';
-        }
+        final remText =
+            remSec > 0 ? _formatSpokenDuration(remSec) : 'quelques secondes';
+        final nextChangePart = (nextStep != null && stepRemainingSec > 0)
+            ? 'Prochain changement dans ${_formatSpokenDuration(stepRemainingSec)} à résistance ${nextStep.targetResistance}, et il reste $remText au total'
+            : 'Il reste $remText jusqu\'à la fin';
         speak(
-          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus, allure ${telemetry.formattedSplit500m} au 500. Il reste $remText, continue comme ça !',
+          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus, allure ${telemetry.formattedSplit500m} au 500. $nextChangePart !',
           type: CoachMessageType.info,
           force: true,
         );
@@ -319,14 +360,16 @@ class VoiceCoachService extends ChangeNotifier {
       final meters = halfKmIndex * 500;
       final nameTag = _shouldUseName() ? ' ${user.name}' : '';
       speak(
-        'Boum ! Cap des $meters mètres explosé ! Allure ${telemetry.formattedSplit500m} au 500,$nameTag maintiens la pression !',
+        isRestOrCooldown
+            ? 'Cap des $meters mètres atteint$nameTag ! Continue ta récupération tranquillement !'
+            : 'Boum ! Cap des $meters mètres explosé ! Allure ${telemetry.formattedSplit500m} au 500,$nameTag maintiens la pression !',
         type: CoachMessageType.praise,
         force: true,
       );
       return;
     }
 
-    // 3. Félicitations à mi-parcours d'un entraînement structuré
+    // 4. Félicitations à mi-parcours d'un entraînement structuré
     if (workout != null &&
         !_halfwayAnnounced &&
         workout.totalDurationSeconds >= 240 &&
@@ -334,7 +377,9 @@ class VoiceCoachService extends ChangeNotifier {
       _halfwayAnnounced = true;
       final nameTag = _shouldUseName() ? ' ${user.name}' : '';
       speak(
-        'Mi-parcours franchi$nameTag ! C\'est maintenant qu\'on fait la différence, verrouille les abdos et pousse !',
+        isRestOrCooldown
+            ? 'Mi-parcours franchi$nameTag ! Profite de cette récupération avant la suite !'
+            : 'Mi-parcours franchi$nameTag ! C\'est maintenant qu\'on fait la différence, verrouille les abdos et pousse !',
         type: CoachMessageType.motivation,
         force: true,
       );
@@ -352,8 +397,6 @@ class VoiceCoachService extends ChangeNotifier {
     final watts = telemetry.powerWatts;
 
     // 4. Détection d'arrêt complet pendant un bloc de travail
-    final isRestOrCooldown = currentStep?.type == StepType.rest ||
-        currentStep?.type == StepType.cooldown;
     if (!isRestOrCooldown && spm < 8 && watts < 15) {
       _stoppedStreakSec++;
       if (_stoppedStreakSec >= 5) {
