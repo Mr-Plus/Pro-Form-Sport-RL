@@ -114,6 +114,18 @@ class VoiceCoachService extends ChangeNotifier {
     }
   }
 
+  String _formatSpokenSplit500m(RowerTelemetry telemetry) {
+    final totalSec = telemetry.splitSecondsPer500m.round();
+    if (totalSec <= 0 || totalSec >= 3600) return '';
+    final m = totalSec ~/ 60;
+    final s = totalSec % 60;
+    if (s == 0) {
+      return '$m minute${m > 1 ? "s" : ""} au 500 mètres';
+    }
+    final secStr = s < 10 ? '0$s' : '$s';
+    return '$m minute${m > 1 ? "s" : ""} $secStr au 500 mètres';
+  }
+
   String _formatSpokenDuration(int seconds) {
     final s = seconds.clamp(0, 86400);
     if (s >= 60) {
@@ -323,6 +335,9 @@ class VoiceCoachService extends ChangeNotifier {
     final isRestOrCooldown = currentStep?.type == StepType.rest ||
         currentStep?.type == StepType.cooldown;
 
+    final spokenSplit = _formatSpokenSplit500m(telemetry);
+    final splitPart = spokenSplit.isNotEmpty ? ', allure $spokenSplit' : '';
+
     // 2. Résumé périodique toutes les 5 minutes (où on en est + temps jusqu'au prochain changement)
     final fiveMinIndex = sessionElapsedSec ~/ 300;
     if (fiveMinIndex > _lastSummaryFiveMin && sessionElapsedSec >= 300) {
@@ -339,13 +354,13 @@ class VoiceCoachService extends ChangeNotifier {
             ? 'Prochain changement dans ${_formatSpokenDuration(stepRemainingSec)} à résistance ${nextStep.targetResistance}, et il reste $remText au total'
             : 'Il reste $remText jusqu\'à la fin';
         speak(
-          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus, allure ${telemetry.formattedSplit500m} au 500. $nextChangePart !',
+          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus$splitPart. $nextChangePart !',
           type: CoachMessageType.info,
           force: true,
         );
       } else {
         speak(
-          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus, allure ${telemetry.formattedSplit500m} au 500. Beau rythme, lâche rien !',
+          'Point à $elapsedMin minutes$nameTag : $distMeters mètres parcourus$splitPart. Beau rythme, lâche rien !',
           type: CoachMessageType.info,
           force: true,
         );
@@ -362,7 +377,7 @@ class VoiceCoachService extends ChangeNotifier {
       speak(
         isRestOrCooldown
             ? 'Cap des $meters mètres atteint$nameTag ! Continue ta récupération tranquillement !'
-            : 'Boum ! Cap des $meters mètres explosé ! Allure ${telemetry.formattedSplit500m} au 500,$nameTag maintiens la pression !',
+            : 'Boum ! Cap des $meters mètres explosé$splitPart !$nameTag maintiens la pression !',
         type: CoachMessageType.praise,
         force: true,
       );

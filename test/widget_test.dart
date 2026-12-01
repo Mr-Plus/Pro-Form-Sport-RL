@@ -1122,10 +1122,14 @@ void main() {
         expect(coach.lastMessage, contains('20 minutes à 5'));
         expect(coach.lastMessage, contains('redescends à 4 pendant 2 minutes'));
 
-        // 2. Résumé à 5 minutes : temps jusqu'au prochain changement
+        // 2. Résumé à 5 minutes : temps jusqu'au prochain changement + allure en minutes/secondes
         coach.evaluateTick(
           user: user,
-          telemetry: RowerTelemetry(cadenceSpm: 22, powerWatts: 130),
+          telemetry: RowerTelemetry(
+            cadenceSpm: 22,
+            powerWatts: 130,
+            speedKmh: 1800.0 / 140.0,
+          ),
           sessionElapsedSec: 300,
           sessionDistanceMeters: 1000,
           samples: const [],
@@ -1135,6 +1139,8 @@ void main() {
           stepElapsedSec: 0,
           stepRemainingSec: 1200,
         );
+        expect(coach.lastMessage, contains('2 minutes 20 au 500 mètres'));
+        expect(coach.lastMessage, isNot(contains('02:20')));
         expect(coach.lastMessage, contains('Prochain changement dans 20 minutes à résistance 4'));
 
         // 3. En récupération, pas de message agressif au cap des 500m
