@@ -829,8 +829,10 @@ class ProFormBleService extends ChangeNotifier {
     if (decoded.isStrokeVelocityFrame) {
       final spm = decoded.cadenceSpm ?? _telemetry.cadenceSpm;
       final speed = decoded.speedKmh ?? _telemetry.speedKmh;
-      final strokes = (decoded.consoleStrokes != null && decoded.consoleStrokes! > 0)
-          ? max(_telemetry.strokesCount, decoded.consoleStrokes!)
+      final strokes = (decoded.consoleStrokes != null &&
+              decoded.consoleStrokes! >= 0 &&
+              decoded.consoleStrokes! < 60000)
+          ? decoded.consoleStrokes!
           : _telemetry.strokesCount;
       _addLog(
         '<< ${ProFormSportRLProtocol.toHex(bytes)} // Cadence: $spm SPM | Vitesse: ${speed.toStringAsFixed(1)} km/h | Coups: $strokes',
@@ -849,11 +851,12 @@ class ProFormBleService extends ChangeNotifier {
     if (decoded.isPowerDistanceFrame) {
       final watts = decoded.powerWatts ?? _telemetry.powerWatts;
       final res = decoded.resistanceLevel ?? _telemetry.resistanceLevel;
-      // Rejette strictement les distances sentinelles (>= 60000m) et conserve la valeur max accumulée
+      // Rejette strictement les distances sentinelles (>= 60000m) et publie la valeur réelle de la console
+      // pour que LiveSessionService puisse détecter une remise à zéro (ex: fin du minuteur 5 min).
       final dist = (decoded.distanceMeters != null &&
-              decoded.distanceMeters! < 60000 &&
-              decoded.distanceMeters! > 0)
-          ? max(_telemetry.distanceMeters, decoded.distanceMeters!)
+              decoded.distanceMeters! >= 0 &&
+              decoded.distanceMeters! < 60000)
+          ? decoded.distanceMeters!
           : _telemetry.distanceMeters;
 
       // Calories calculées selon la puissance (Watts) et le poids de l'utilisateur
